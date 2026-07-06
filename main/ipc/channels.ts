@@ -1,0 +1,16 @@
+export const IpcChannels = {
+  configGet: 'config:get',
+  configSave: 'config:save',
+  configPickDbFile: 'config:pickDbFile',
+  configPickItemDirectory: 'config:pickItemDirectory',
+  configDefaultDbPath: 'config:defaultDbPath',
+  configPathExists: 'config:pathExists',
+  scanRun: 'scan:run',
+  importStart: 'import:start',
+  importCancel: 'import:cancel',
+  importProgress: 'import:progress',
+  windowMinimize: 'window:minimize',
+  windowMaximize: 'window:maximize',
+  windowClose: 'window:close',
+  windowIsMaximized: 'window:isMaximized',
+} as const

@@ -1,38 +1,66 @@
-<p align="center"><img src="https://i.imgur.com/NZfsD1p.png"></p>
+# BLM Importer
 
-## Usage
+Booth Library Manager (BLM) の `data.db` に、Booth商品ページの情報(タイトル・説明・サムネイル・タグ・カテゴリ等)を一括インポートするWindows専用デスクトップアプリです。
 
-### Create an App
+- Electron + Next.js (nextron) + TypeScript
+- UIコンポーネント: gluestack-ui (react-native-web上で動作)
+- macOS風のカスタムタイトルバー・サイドバーUI
+- DB操作: Node.js組み込みの `node:sqlite`
 
-```
-# with npx
-$ npx create-nextron-app my-app --example basic-lang-typescript
+## 仕組み
 
-# with yarn
-$ yarn create nextron-app my-app --example basic-lang-typescript
+BLMはアイテムを `b<Booth商品ID>` という名前のフォルダ(例: `b0123456`)で管理しています。本アプリは以下を行います。
 
-# with pnpm
-$ pnpm dlx create-nextron-app my-app --example basic-lang-typescript
-```
+1. 設定した「BLMアイテムディレクトリ」内の `b数字` 形式のフォルダを走査
+2. `data.db` の `registered_items` テーブルと突き合わせ、未登録のフォルダを検出
+3. 未登録の商品IDについて `https://booth.pm/ja/items/<id>.json` から商品情報を取得
+4. 取得した情報を `data.db` の各テーブル (`booth_items` / `shops` / `sub_categories` / `parent_categories` / `booth_tags` / `booth_item_tag_relations` / `booth_item_variations` / `booth_item_update_history` / `registered_items`) に反映
 
-### Install Dependencies
+既存データの上書き削除は行わず、`INSERT ... ON CONFLICT DO UPDATE` によるアップサートで安全に更新します。
 
-```
-$ cd my-app
+## 設定
 
-# using yarn or npm
-$ yarn (or `npm install`)
-
-# using pnpm
-$ pnpm install --shamefully-hoist
-```
-
-### Use it
+設定内容は以下に保存されます。
 
 ```
-# development mode
-$ yarn dev (or `npm run dev` or `pnpm run dev`)
+%APPDATA%\org.harukoto\blm_importer\config.json
+```
 
-# production build
-$ yarn build (or `npm run build` or `pnpm run build`)
+設定項目:
+
+- `dbPath`: BLMの `data.db` のパス (既定: `%APPDATA%\pm.booth.library-manager\data.db`)
+- `itemDirectoryPath`: BLMアイテムディレクトリのパス
+
+アプリ内の「設定」画面から選択・保存できます。
+
+## セットアップ
+
+```bash
+npm install
+```
+
+## 開発
+
+```bash
+npm run dev
+```
+
+## ビルド (Windows向けインストーラー作成)
+
+```bash
+npm run build
+```
+
+`dist/` 配下に NSIS インストーラー (`BLM Importer Setup <version>.exe`) が生成されます。
+
+## ディレクトリ構成
+
+```
+main/                 Electronメインプロセス
+  services/            設定・DB・Booth API・スキャン・インポートのロジック
+  ipc/                 IPCチャンネル定義とハンドラー
+renderer/              Next.js (pages router) によるUI
+  components/          共通UIコンポーネント (タイトルバー・サイドバー等)
+  pages/                home (インポート画面) / settings (設定画面)
+  lib/                  renderer側のIPCラッパー・型定義
 ```

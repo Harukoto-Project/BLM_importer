@@ -1,7 +1,9 @@
 import path from 'path'
-import { app, ipcMain } from 'electron'
+import { app } from 'electron'
 import serve from 'electron-serve'
 import { createWindow } from './helpers/create-window'
+import { registerIpcHandlers } from './ipc/handlers'
+import { IpcChannels } from './ipc/channels'
 
 const isProd = process.env.NODE_ENV === 'production'
 
@@ -15,11 +17,24 @@ if (isProd) {
   await app.whenReady()
 
   const mainWindow = createWindow('main', {
-    width: 1000,
-    height: 600,
+    width: 1120,
+    height: 720,
+    minWidth: 860,
+    minHeight: 560,
+    frame: false,
+    backgroundColor: '#ececec',
     webPreferences: {
       preload: path.join(import.meta.dirname, 'preload.js'),
     },
+  })
+
+  registerIpcHandlers(mainWindow)
+
+  mainWindow.on('maximize', () => {
+    mainWindow.webContents.send(IpcChannels.windowIsMaximized, true)
+  })
+  mainWindow.on('unmaximize', () => {
+    mainWindow.webContents.send(IpcChannels.windowIsMaximized, false)
   })
 
   if (isProd) {
@@ -33,8 +48,4 @@ if (isProd) {
 
 app.on('window-all-closed', () => {
   app.quit()
-})
-
-ipcMain.on('message', async (event, arg) => {
-  event.reply('message', `${arg} World!`)
 })
