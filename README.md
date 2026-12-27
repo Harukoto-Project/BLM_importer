@@ -33,6 +33,12 @@ BLMはアイテムを `b<Booth商品ID>` という名前のフォルダ(例: `b0
 
 アプリ内の「設定」画面から選択・保存できます。
 
+## アップデート
+
+「設定」画面の「アップデート」から最新の GitHub Release を確認し、ダウンロードして更新できます。インストーラーは `latest.json` の SHA-256 で検証してから起動します。
+
+GitHub Actions が Windows 版をビルドし、`main` への push で `build-<short_sha>`、`v*` タグでそのタグ、PR では `pr-<番号>` のプレリリースを作成します。
+
 ## セットアップ
 
 ```bash
@@ -51,7 +57,7 @@ npm run dev
 npm run build
 ```
 
-`dist/` 配下に NSIS インストーラー (`BLM Importer Setup <version>.exe`) が生成されます。
+`dist/` 配下に NSIS インストーラー (`blm-importer-<version>-setup.exe`) が生成されます。
 
 ## ディレクトリ構成
 

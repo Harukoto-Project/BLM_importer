@@ -17,6 +17,7 @@ win:
         - x64
   icon: resources/icon.ico
 nsis:
+  artifactName: blm-importer-${version}-setup.${ext}
   oneClick: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true

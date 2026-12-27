@@ -1,4 +1,4 @@
-import { BrowserWindow, dialog, ipcMain } from 'electron'
+import { BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
 import {
   getDefaultDbPath,
   loadConfig,
@@ -8,10 +8,12 @@ import {
 import { scanItemDirectory } from '../services/scanner'
 import { closeDatabase, openDatabase } from '../services/database'
 import { runImport } from '../services/importer'
+import { Updater } from '../services/updater'
 import { IpcChannels } from './channels'
 import type { AppConfig, ImportProgressEvent } from '../types'
 
 let cancelRequested = false
+let importing = false
 
 export function registerIpcHandlers(mainWindow: BrowserWindow): void {
   ipcMain.handle(IpcChannels.configGet, async (): Promise<AppConfig> => {
@@ -71,14 +73,19 @@ export function registerIpcHandlers(mainWindow: BrowserWindow): void {
     IpcChannels.importStart,
     async (_event, payload: { dbPath: string; folderNames: string[] }) => {
       cancelRequested = false
-      return runImport({
-        dbPath: payload.dbPath,
-        folderNames: payload.folderNames,
-        isCancelled: () => cancelRequested,
-        onProgress: (event: ImportProgressEvent) => {
-          mainWindow.webContents.send(IpcChannels.importProgress, event)
-        },
-      })
+      importing = true
+      try {
+        return await runImport({
+          dbPath: payload.dbPath,
+          folderNames: payload.folderNames,
+          isCancelled: () => cancelRequested,
+          onProgress: (event: ImportProgressEvent) => {
+            mainWindow.webContents.send(IpcChannels.importProgress, event)
+          },
+        })
+      } finally {
+        importing = false
+      }
     }
   )
 
@@ -106,4 +113,38 @@ export function registerIpcHandlers(mainWindow: BrowserWindow): void {
   ipcMain.handle(IpcChannels.windowIsMaximized, () => {
     return mainWindow.isMaximized()
   })
+
+  const updater = new Updater(
+    (state) => {
+      if (!mainWindow.isDestroyed()) mainWindow.webContents.send(IpcChannels.updaterChanged, state)
+    },
+    () => importing
+  )
+
+  const fromMain = (event: IpcMainInvokeEvent) => {
+    if (event.sender !== mainWindow.webContents) throw new Error('unauthorized sender')
+  }
+
+  ipcMain.handle(IpcChannels.updaterState, (event) => {
+    fromMain(event)
+    return updater.getState()
+  })
+
+  ipcMain.handle(IpcChannels.updaterCheck, (event) => {
+    fromMain(event)
+    return updater.check()
+  })
+
+  ipcMain.handle(IpcChannels.updaterInstall, (event) => {
+    fromMain(event)
+    return updater.install()
+  })
+
+  ipcMain.handle(IpcChannels.updaterOpenRelease, async (event) => {
+    fromMain(event)
+    const url = updater.getState().latest?.url
+    if (url) await shell.openExternal(url)
+  })
+
+  void updater.start()
 }

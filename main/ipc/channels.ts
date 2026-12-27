@@ -13,4 +13,9 @@ export const IpcChannels = {
   windowMaximize: 'window:maximize',
   windowClose: 'window:close',
   windowIsMaximized: 'window:isMaximized',
+  updaterState: 'updater:state',
+  updaterCheck: 'updater:check',
+  updaterInstall: 'updater:install',
+  updaterOpenRelease: 'updater:openRelease',
+  updaterChanged: 'updater:changed',
 } as const
