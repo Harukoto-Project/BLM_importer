@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
+import { useRouter } from 'next/router'
 import Head from 'next/head'
 import { Box, Text, Button, ButtonText, VStack, HStack, Divider } from '@gluestack-ui/themed'
 import { PathField } from '../components/PathField'
+import { UpdateSection } from '../components/UpdateSection'
 import { api } from '../lib/api'
 import type { AppConfig } from '../lib/types'
 
@@ -12,6 +14,13 @@ export default function SettingsPage() {
   const [loading, setLoading] = useState(true)
   const [saveState, setSaveState] = useState<SaveState>('idle')
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const { asPath } = useRouter()
+
+  useEffect(() => {
+    if (!loading && asPath.endsWith('#updates')) {
+      document.getElementById('updates')?.scrollIntoView({ block: 'start' })
+    }
+  }, [loading, asPath])
 
   useEffect(() => {
     api
@@ -131,6 +140,10 @@ export default function SettingsPage() {
               </Text>
             ) : null}
           </HStack>
+
+          <Divider />
+
+          <UpdateSection />
         </VStack>
       </Box>
     </>

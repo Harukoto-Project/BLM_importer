@@ -37,3 +37,38 @@ export interface ImportSummary {
   failed: number
   skipped: number
 }
+
+export type UpdaterPhase =
+  | 'idle'
+  | 'checking'
+  | 'upToDate'
+  | 'available'
+  | 'devBuild'
+  | 'downloading'
+  | 'verifying'
+  | 'launching'
+  | 'error'
+
+export interface UpdaterState {
+  phase: UpdaterPhase
+  build: {
+    version: string
+    commit: string
+    committedAt: string
+    tag: string
+    isDev: boolean
+  }
+  latest: {
+    version: string | null
+    commit: string | null
+    tag: string
+    name: string
+    notes: string
+    url: string
+    publishedAt: string | null
+  } | null
+  progress: { received: number; total: number } | null
+  error: string | null
+  canInstall: boolean
+  available: boolean
+}

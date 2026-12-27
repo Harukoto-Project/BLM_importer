@@ -1,0 +1,143 @@
+name: Build Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-windows-${{ github.event_name == 'push' && github.ref_name == 'main' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  BLM_BUILD_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.BLM_BUILD_COMMIT }}
+      - name: Prepare build information
+        shell: bash
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          echo "BLM_BUILD_COMMITTED_AT=$(git show -s --format=%cI HEAD)" >> "$GITHUB_ENV"
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            echo "BLM_BUILD_TAG=pr-$PR_NUMBER" >> "$GITHUB_ENV"
+          elif [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            echo "BLM_BUILD_TAG=$GITHUB_REF_NAME" >> "$GITHUB_ENV"
+          elif [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            echo "BLM_BUILD_TAG=build-${BLM_BUILD_COMMIT:0:7}" >> "$GITHUB_ENV"
+          fi
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build -- --win --x64 --publish never
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer
+          path: dist/*-setup.exe
+          if-no-files-found: error
+
+  release:
+    if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      ASSET_DIR: artifacts
+      NOTES_FILE: notes.md
+      RELEASE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      PR_TITLE: ${{ github.event.pull_request.title }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Prepare release information
+        run: |
+          echo "COMMITTED_AT=$(git show -s --format=%cI HEAD)" >> "$GITHUB_ENV"
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            echo "RELEASE_TAG=pr-$PR_NUMBER" >> "$GITHUB_ENV"
+            printf 'PR #%s: %s\n\n%s (%s)\n' "$PR_NUMBER" "$PR_TITLE" "$(git show -s --format=%s HEAD)" "${RELEASE_COMMIT:0:7}" > "$NOTES_FILE"
+          elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            echo "RELEASE_TAG=$GITHUB_REF_NAME" >> "$GITHUB_ENV"
+            gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f "tag_name=$GITHUB_REF_NAME" --jq .body > "$NOTES_FILE"
+          else
+            echo "RELEASE_TAG=build-${RELEASE_COMMIT:0:7}" >> "$GITHUB_ENV"
+            git show -s --format=%s HEAD > "$NOTES_FILE"
+          fi
+      - run: node scripts/release-metadata.mjs
+      - name: Publish release
+        run: |
+          files=("$ASSET_DIR"/*.exe latest.json)
+
+          replace_assets() {
+            for existing in $(gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name'); do
+              keep=false
+              for file in "${files[@]}"; do
+                if [ "$(basename "$file")" = "$existing" ]; then keep=true; fi
+              done
+              if [ "$keep" = false ]; then gh release delete-asset "$RELEASE_TAG" "$existing" --yes; fi
+            done
+            gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
+          }
+
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            target="$RELEASE_COMMIT"
+            head_workflows=$(gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows?ref=$RELEASE_COMMIT" --jq '[.[] | .name + ":" + .sha] | sort | join(",")')
+            base_workflows=$(gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows?ref=$DEFAULT_BRANCH" --jq '[.[] | .name + ":" + .sha] | sort | join(",")' 2>/dev/null || true)
+            if [ "$head_workflows" != "$base_workflows" ]; then
+              target=$(gh api "repos/$GITHUB_REPOSITORY/commits/$DEFAULT_BRANCH" --jq .sha)
+            fi
+            if gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
+              replace_assets
+              gh release edit "$RELEASE_TAG" --draft=false --prerelease --latest=false --target "$target" --title "$RELEASE_TAG" --notes-file "$NOTES_FILE"
+              gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$RELEASE_TAG" -f sha="$target" -F force=true > /dev/null || true
+            else
+              gh release create "$RELEASE_TAG" "${files[@]}" --prerelease --latest=false --target "$target" --title "$RELEASE_TAG" --notes-file "$NOTES_FILE"
+            fi
+          elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            flags=()
+            case "$RELEASE_TAG" in *-*) flags=(--prerelease --latest=false) ;; esac
+            if gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
+              replace_assets
+              gh release edit "$RELEASE_TAG" --draft=false "${flags[@]}"
+            else
+              gh release create "$RELEASE_TAG" "${files[@]}" --verify-tag --title "$RELEASE_TAG" --notes-file "$NOTES_FILE" "${flags[@]}"
+            fi
+          else
+            latest=false
+            if [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$RELEASE_COMMIT" ]; then
+              latest=true
+            fi
+            if gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
+              replace_assets
+              gh release edit "$RELEASE_TAG" --draft=false --latest="$latest" --notes-file "$NOTES_FILE"
+            else
+              gh release create "$RELEASE_TAG" "${files[@]}" --latest="$latest" --target "$RELEASE_COMMIT" --title "$RELEASE_TAG" --notes-file "$NOTES_FILE"
+            fi
+          fi

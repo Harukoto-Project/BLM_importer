@@ -1,5 +1,6 @@
 import { useRouter } from 'next/router'
 import Link from 'next/link'
+import { useUpdater } from '../lib/updater'
 
 interface NavItem {
   href: string
@@ -15,6 +16,9 @@ const NAV_ITEMS: NavItem[] = [
 export function Sidebar() {
   const router = useRouter()
   const currentPath = router.pathname.replace(/\/$/, '') || '/home'
+  const { state: update } = useUpdater()
+  const updating =
+    update?.phase === 'downloading' || update?.phase === 'verifying' || update?.phase === 'launching'
 
   return (
     <div
@@ -27,6 +31,8 @@ export function Sidebar() {
         backdropFilter: 'blur(20px)',
         borderRight: '1px solid var(--mac-border)',
         paddingTop: 14,
+        display: 'flex',
+        flexDirection: 'column',
       }}
     >
       <div style={{ padding: '0 16px 10px', fontSize: 11, fontWeight: 700, color: 'var(--mac-text-secondary)', letterSpacing: 0.4 }}>
@@ -60,6 +66,35 @@ export function Sidebar() {
           )
         })}
       </nav>
+      {update?.available || updating ? (
+        <Link
+          href="/settings#updates"
+          className="mac-no-drag"
+          style={{
+            marginTop: 'auto',
+            marginLeft: 8,
+            marginRight: 8,
+            marginBottom: 10,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            padding: '7px 10px',
+            borderRadius: 7,
+            border: '1px solid var(--mac-border)',
+            background: 'var(--mac-bg-content)',
+            textDecoration: 'none',
+            color: 'var(--mac-text-primary)',
+            fontSize: 12,
+            fontWeight: 500,
+          }}
+        >
+          <span
+            aria-hidden
+            style={{ width: 7, height: 7, borderRadius: '50%', background: 'var(--mac-accent)', flexShrink: 0 }}
+          />
+          <span>{updating ? '更新しています...' : '新しいバージョンがあります'}</span>
+        </Link>
+      ) : null}
     </div>
   )
 }
